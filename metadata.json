@@ -1,0 +1,6 @@
+{
+  "name": "CafeFlow",
+  "description": "Sistema SaaS multi-tenant de punto de venta (POS) offline-first para cafeterías, restaurantes, bares y food courts con pedidos QR, cocina en tiempo real y gestión de suscripciones.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

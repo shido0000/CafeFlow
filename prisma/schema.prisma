@@ -1,0 +1,678 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==========================================
+// ENUMS
+// ==========================================
+
+enum TipoNegocio {
+  cafeteria
+  restaurante
+  bar
+  foodcourt
+  otro
+}
+
+enum OrigenRegistro {
+  manual
+  auto_registro
+}
+
+enum RolUsuario {
+  admin
+  gerente
+  cajero
+  mesero
+  cocina
+}
+
+enum TipoModificador {
+  single
+  multi
+}
+
+enum OrigenPedido {
+  mesero
+  qr_cliente
+}
+
+enum EstadoPedido {
+  abierto
+  enviado
+  preparando
+  listo
+  por_cobrar
+  pagado
+  anulado
+}
+
+enum EstadoItem {
+  enviado
+  preparando
+  listo
+}
+
+enum MetodoPago {
+  efectivo
+  tarjeta
+  transferencia
+  mixto
+}
+
+enum TipoMovInv {
+  venta
+  ajuste
+  compra
+  merma
+  devolucion
+}
+
+enum EstadoCaja {
+  abierta
+  cerrada
+}
+
+enum TipoMovCaja {
+  venta_efectivo
+  retiro
+  ingreso
+  gasto
+}
+
+enum TipoImpresora {
+  bluetooth
+  red
+}
+
+enum EstacionImpresora {
+  cocina
+  barra
+  caja
+  general
+}
+
+enum ResultadoSync {
+  ok
+  duplicado
+  conflicto
+  error
+}
+
+enum TipoPeriodo {
+  mensual
+  anual
+  unico
+}
+
+enum EstadoSuscripcion {
+  pendiente_pago
+  activa
+  vencida
+  suspendida
+  cancelada
+}
+
+enum MetodoPagoSuscripcion {
+  transferencia
+  efectivo
+  paypal
+}
+
+enum EstadoPagoSuscripcion {
+  pendiente
+  aprobado
+  rechazado
+  reembolsado
+}
+
+enum EstadoSolicitud {
+  pendiente
+  aprobada
+  rechazada
+}
+
+// ==========================================
+// PLATAFORMA
+// ==========================================
+
+model PlataformaAdmin {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  nombre       String
+  activo       Boolean  @default(true)
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  pagosAprobados       PagoSuscripcion[]      @relation("PagoAprobadoPor")
+  solicitudesProcesadas SolicitudSuscripcion[] @relation("SolicitudProcesadaPor")
+  impersonaciones      ImpersonacionLog[]
+
+  @@map("plataforma_admins")
+}
+
+model ConfiguracionPlataforma {
+  clave     String   @id
+  valor     Json
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("configuracion_plataforma")
+}
+
+// ==========================================
+// NEGOCIO / SUCURSAL
+// ==========================================
+
+model Negocio {
+  id                   String         @id @default(uuid())
+  nombre               String
+  tipoNegocio          TipoNegocio    @default(cafeteria) @map("tipo_negocio")
+  moneda               String         @default("USD")
+  impuestoPct          Decimal        @default(0) @db.Decimal(12, 2) @map("impuesto_pct")
+  propinaSugeridaPct   Decimal        @default(10) @db.Decimal(12, 2) @map("propina_sugerida_pct")
+  impresionHabilitada  Boolean        @default(true) @map("impresion_habilitada")
+  requiereTurnoAbierto Boolean        @default(true) @map("requiere_turno_abierto")
+  configJson           Json           @default("{}") @map("config_json")
+  onboardingCompletado Boolean        @default(false) @map("onboarding_completado")
+  origenRegistro       OrigenRegistro @default(auto_registro) @map("origen_registro")
+  creadoPorAdmin       Boolean        @default(false) @map("creado_por_admin")
+  createdAt            DateTime       @default(now()) @map("created_at")
+
+  sucursales      Sucursal[]
+  usuarios        Usuario[]
+  categorias      Categoria[]
+  productos       Producto[]
+  suscripciones   Suscripcion[]
+  pagosSuscripcion PagoSuscripcion[]
+  solicitudes     SolicitudSuscripcion[]
+  impersonaciones ImpersonacionLog[]
+
+  @@map("negocios")
+}
+
+model Sucursal {
+  id        String   @id @default(uuid())
+  negocioId String   @map("negocio_id")
+  nombre    String
+  direccion String?
+  telefono  String?
+  activa    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  negocio               Negocio                @relation(fields: [negocioId], references: [id], onDelete: Cascade)
+  usuarioSucursales     UsuarioSucursal[]
+  mesas                 Mesa[]
+  pedidos               Pedido[]
+  turnosCaja            TurnoCaja[]
+  impresoras            Impresora[]
+  inventarioMovimientos InventarioMovimiento[]
+  syncLogs              SyncLog[]
+  auditorias            Auditoria[]
+
+  @@map("sucursales")
+}
+
+// ==========================================
+// USUARIOS
+// ==========================================
+
+model Usuario {
+  id           String     @id @default(uuid())
+  negocioId    String     @map("negocio_id")
+  email        String     @unique
+  passwordHash String     @map("password_hash")
+  nombre       String
+  rol          RolUsuario @default(mesero)
+  activo       Boolean    @default(true)
+  createdAt    DateTime   @default(now()) @map("created_at")
+
+  negocio           Negocio                @relation(fields: [negocioId], references: [id], onDelete: Cascade)
+  sucursales        UsuarioSucursal[]
+  pedidosMesero     Pedido[]               @relation("PedidoMesero")
+  pagos             Pago[]
+  movsInventario    InventarioMovimiento[]
+  turnosCaja        TurnoCaja[]
+  cajaMovimientos   CajaMovimiento[]
+  auditorias        Auditoria[]
+
+  @@map("usuarios")
+}
+
+model UsuarioSucursal {
+  usuarioId  String @map("usuario_id")
+  sucursalId String @map("sucursal_id")
+
+  usuario  Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  sucursal Sucursal @relation(fields: [sucursalId], references: [id], onDelete: Cascade)
+
+  @@id([usuarioId, sucursalId])
+  @@map("usuario_sucursales")
+}
+
+// ==========================================
+// MESAS / QR
+// ==========================================
+
+model Mesa {
+  id         String  @id @default(uuid())
+  sucursalId String  @map("sucursal_id")
+  numero     String
+  zona       String?
+  capacidad  Int     @default(4)
+  qrToken    String  @unique @default(uuid()) @map("qr_token")
+  activa     Boolean @default(true)
+
+  sucursal Sucursal @relation(fields: [sucursalId], references: [id], onDelete: Cascade)
+  pedidos  Pedido[]
+
+  @@unique([sucursalId, numero])
+  @@map("mesas")
+}
+
+// ==========================================
+// CATÁLOGO
+// ==========================================
+
+model Categoria {
+  id        String  @id @default(uuid())
+  negocioId String  @map("negocio_id")
+  nombre    String
+  orden     Int     @default(0)
+  activa    Boolean @default(true)
+
+  negocio   Negocio    @relation(fields: [negocioId], references: [id], onDelete: Cascade)
+  productos Producto[]
+
+  @@map("categorias")
+}
+
+model Producto {
+  id            String   @id @default(uuid())
+  negocioId     String   @map("negocio_id")
+  categoriaId   String?  @map("categoria_id")
+  nombre        String
+  descripcion   String?
+  precio        Decimal  @db.Decimal(12, 2)
+  imagenUrl     String?  @map("imagen_url")
+  disponible    Boolean  @default(true)
+  controlaStock Boolean  @default(false) @map("controla_stock")
+  stockActual   Decimal  @default(0) @db.Decimal(12, 2) @map("stock_actual")
+  stockMinimo   Decimal  @default(0) @db.Decimal(12, 2) @map("stock_minimo")
+  unidad        String   @default("unidad")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  negocio       Negocio                @relation(fields: [negocioId], references: [id], onDelete: Cascade)
+  categoria     Categoria?             @relation(fields: [categoriaId], references: [id], onDelete: SetNull)
+  modificadores Modificador[]
+  pedidoItems   PedidoItem[]
+  movimientos   InventarioMovimiento[]
+
+  @@map("productos")
+}
+
+model Modificador {
+  id         String          @id @default(uuid())
+  productoId String          @map("producto_id")
+  nombre     String
+  tipo       TipoModificador @default(single)
+  requerido  Boolean         @default(false)
+  opciones   Json            @default("[]")
+
+  producto Producto @relation(fields: [productoId], references: [id], onDelete: Cascade)
+
+  @@map("modificadores")
+}
+
+// ==========================================
+// PEDIDOS
+// ==========================================
+
+model Pedido {
+  id         String       @id @default(uuid())
+  sucursalId String       @map("sucursal_id")
+  mesaId     String       @map("mesa_id")
+  meseroId   String?      @map("mesero_id")
+  origen     OrigenPedido @default(mesero)
+  estado     EstadoPedido @default(abierto)
+  subtotal   Decimal      @default(0) @db.Decimal(12, 2)
+  impuesto   Decimal      @default(0) @db.Decimal(12, 2)
+  propina    Decimal      @default(0) @db.Decimal(12, 2)
+  total      Decimal      @default(0) @db.Decimal(12, 2)
+  syncId     String       @unique @map("sync_id")
+  deviceId   String?      @map("device_id")
+  createdAt  DateTime     @default(now()) @map("created_at")
+  updatedAt  DateTime     @updatedAt @map("updated_at")
+
+  sucursal    Sucursal               @relation(fields: [sucursalId], references: [id], onDelete: Cascade)
+  mesa        Mesa                   @relation(fields: [mesaId], references: [id], onDelete: Cascade)
+  mesero      Usuario?               @relation("PedidoMesero", fields: [meseroId], references: [id], onDelete: SetNull)
+  items       PedidoItem[]
+  pagos       Pago[]
+  movimientos InventarioMovimiento[]
+
+  @@map("pedidos")
+}
+
+model PedidoItem {
+  id                String     @id @default(uuid())
+  pedidoId          String     @map("pedido_id")
+  productoId        String     @map("producto_id")
+  nombreSnapshot    String     @map("nombre_snapshot")
+  precioSnapshot    Decimal    @db.Decimal(12, 2) @map("precio_snapshot")
+  cantidad          Decimal    @db.Decimal(12, 2)
+  modificadoresJson Json       @default("[]") @map("modificadores_json")
+  notas             String?
+  estadoItem        EstadoItem @default(enviado) @map("estado_item")
+  enviadoCocina     Boolean    @default(false) @map("enviado_cocina")
+  syncId            String     @unique @map("sync_id")
+
+  pedido   Pedido   @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  producto Producto @relation(fields: [productoId], references: [id], onDelete: Restrict)
+
+  @@map("pedido_items")
+}
+
+// ==========================================
+// PAGOS
+// ==========================================
+
+model Pago {
+  id        String     @id @default(uuid())
+  pedidoId  String     @map("pedido_id")
+  monto     Decimal    @db.Decimal(12, 2)
+  metodo    MetodoPago
+  recibido  Decimal?   @db.Decimal(12, 2)
+  cambio    Decimal?   @db.Decimal(12, 2)
+  usuarioId String?    @map("usuario_id")
+  syncId    String     @unique @map("sync_id")
+  createdAt DateTime   @default(now()) @map("created_at")
+
+  pedido          Pedido           @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  usuario         Usuario?         @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
+  detalles        PagoDetalle[]
+  cajaMovimientos CajaMovimiento[]
+
+  @@map("pagos")
+}
+
+model PagoDetalle {
+  id     String     @id @default(uuid())
+  pagoId String     @map("pago_id")
+  metodo MetodoPago
+  monto  Decimal    @db.Decimal(12, 2)
+
+  pago Pago @relation(fields: [pagoId], references: [id], onDelete: Cascade)
+
+  @@map("pago_detalles")
+}
+
+// ==========================================
+// INVENTARIO
+// ==========================================
+
+model InventarioMovimiento {
+  id         String     @id @default(uuid())
+  sucursalId String     @map("sucursal_id")
+  productoId String     @map("producto_id")
+  tipo       TipoMovInv
+  cantidad   Decimal    @db.Decimal(12, 2)
+  pedidoId   String?    @map("pedido_id")
+  usuarioId  String?    @map("usuario_id")
+  motivo     String?
+  syncId     String     @unique @map("sync_id")
+  createdAt  DateTime   @default(now()) @map("created_at")
+
+  sucursal Sucursal @relation(fields: [sucursalId], references: [id], onDelete: Cascade)
+  producto Producto @relation(fields: [productoId], references: [id], onDelete: Cascade)
+  pedido   Pedido?  @relation(fields: [pedidoId], references: [id], onDelete: SetNull)
+  usuario  Usuario? @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
+
+  @@map("inventario_movimientos")
+}
+
+// ==========================================
+// CAJA
+// ==========================================
+
+model TurnoCaja {
+  id            String     @id @default(uuid())
+  sucursalId    String     @map("sucursal_id")
+  usuarioId     String     @map("usuario_id")
+  estado        EstadoCaja @default(abierta)
+  montoInicial  Decimal    @db.Decimal(12, 2) @map("monto_inicial")
+  montoEsperado Decimal?   @db.Decimal(12, 2) @map("monto_esperado")
+  montoContado  Decimal?   @db.Decimal(12, 2) @map("monto_contado")
+  diferencia    Decimal?   @db.Decimal(12, 2)
+  abiertoAt     DateTime   @default(now()) @map("abierto_at")
+  cerradoAt     DateTime?  @map("cerrado_at")
+
+  sucursal    Sucursal         @relation(fields: [sucursalId], references: [id], onDelete: Cascade)
+  usuario     Usuario          @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
+  movimientos CajaMovimiento[]
+
+  @@map("turnos_caja")
+}
+
+model CajaMovimiento {
+  id         String      @id @default(uuid())
+  turnoId    String      @map("turno_id")
+  tipo       TipoMovCaja
+  monto      Decimal     @db.Decimal(12, 2)
+  referencia String?
+  usuarioId  String?     @map("usuario_id")
+  pagoId     String?     @map("pago_id")
+  createdAt  DateTime    @default(now()) @map("created_at")
+
+  turno   TurnoCaja @relation(fields: [turnoId], references: [id], onDelete: Cascade)
+  usuario Usuario?  @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
+  pago    Pago?     @relation(fields: [pagoId], references: [id], onDelete: SetNull)
+
+  @@map("caja_movimientos")
+}
+
+// ==========================================
+// IMPRESORAS
+// ==========================================
+
+model Impresora {
+  id         String            @id @default(uuid())
+  sucursalId String            @map("sucursal_id")
+  nombre     String
+  tipo       TipoImpresora     @default(red)
+  direccion  String
+  estacion   EstacionImpresora @default(cocina)
+  activa     Boolean           @default(true)
+
+  sucursal Sucursal @relation(fields: [sucursalId], references: [id], onDelete: Cascade)
+
+  @@map("impresoras")
+}
+
+// ==========================================
+// AUDITORÍA / SYNC
+// ==========================================
+
+model SyncLog {
+  id         String        @id @default(uuid())
+  sucursalId String        @map("sucursal_id")
+  deviceId   String?       @map("device_id")
+  entidad    String
+  syncId     String        @map("sync_id")
+  operacion  String
+  payload    Json?
+  resultado  ResultadoSync
+  createdAt  DateTime      @default(now()) @map("created_at")
+
+  sucursal Sucursal @relation(fields: [sucursalId], references: [id], onDelete: Cascade)
+
+  @@map("sync_logs")
+}
+
+model Auditoria {
+  id         String   @id @default(uuid())
+  sucursalId String?  @map("sucursal_id")
+  usuarioId  String?  @map("usuario_id")
+  accion     String
+  entidad    String
+  entidadId  String   @map("entidad_id")
+  motivo     String?
+  payload    Json?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  sucursal Sucursal? @relation(fields: [sucursalId], references: [id], onDelete: SetNull)
+  usuario  Usuario?  @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
+
+  @@map("auditorias")
+}
+
+// ==========================================
+// SUSCRIPCIONES
+// ==========================================
+
+model Plan {
+  id            String      @id @default(uuid())
+  codigo        String      @unique
+  nombre        String
+  descripcion   String?
+  precioBase    Decimal     @db.Decimal(12, 2) @map("precio_base")
+  monedaBase    String      @default("USD") @map("moneda_base")
+  tipoPeriodo   TipoPeriodo @map("tipo_periodo")
+  orden         Int         @default(0)
+  activo        Boolean     @default(true)
+  esPublico     Boolean     @default(true) @map("es_publico")
+  trialDias     Int         @default(0) @map("trial_dias")
+  graciaDias    Int         @default(5) @map("gracia_dias")
+  permiteManual Boolean     @default(true) @map("permite_manual")
+  permitePaypal Boolean     @default(true) @map("permite_paypal")
+  featuresJson  Json        @default("{}") @map("features_json")
+  limitesJson   Json        @default("{}") @map("limites_json")
+  paypalPlanId  String?     @map("paypal_plan_id")
+  createdAt     DateTime    @default(now()) @map("created_at")
+
+  precios       PlanPrecio[]
+  suscripciones Suscripcion[]
+  solicitudes   SolicitudSuscripcion[]
+
+  @@map("planes")
+}
+
+model PlanPrecio {
+  id     String  @id @default(uuid())
+  planId String  @map("plan_id")
+  moneda String
+  monto  Decimal @db.Decimal(12, 2)
+  activo Boolean @default(true)
+
+  plan Plan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, moneda])
+  @@map("plan_precios")
+}
+
+model Suscripcion {
+  id                   String                @id @default(uuid())
+  negocioId            String                @map("negocio_id")
+  planId               String                @map("plan_id")
+  estado               EstadoSuscripcion     @default(pendiente_pago)
+  metodoPago           MetodoPagoSuscripcion @map("metodo_pago")
+  esTrial              Boolean               @default(false) @map("es_trial")
+  trialFinalizaAt      DateTime?             @map("trial_finaliza_at")
+  periodoInicio        DateTime?             @map("periodo_inicio")
+  periodoFin           DateTime?             @map("periodo_fin")
+  autoRenovar          Boolean               @default(false) @map("auto_renovar")
+  paypalSubscriptionId String?               @unique @map("paypal_subscription_id")
+  paypalOrderId        String?               @unique @map("paypal_order_id")
+  montoPagado          Decimal?              @db.Decimal(12, 2) @map("monto_pagado")
+  moneda               String                @default("USD")
+  createdAt            DateTime              @default(now()) @map("created_at")
+  updatedAt            DateTime              @updatedAt @map("updated_at")
+
+  negocio Negocio           @relation(fields: [negocioId], references: [id], onDelete: Cascade)
+  plan    Plan              @relation(fields: [planId], references: [id], onDelete: Restrict)
+  pagos   PagoSuscripcion[]
+
+  @@map("suscripciones")
+}
+
+model PagoSuscripcion {
+  id                String                @id @default(uuid())
+  suscripcionId     String                @map("suscripcion_id")
+  negocioId         String                @map("negocio_id")
+  monto             Decimal               @db.Decimal(12, 2)
+  moneda            String
+  metodo            MetodoPagoSuscripcion
+  estado            EstadoPagoSuscripcion @default(pendiente)
+  referenciaExterna String?               @map("referencia_externa")
+  comprobanteUrl    String?               @map("comprobante_url")
+  notas             String?
+  numeroFactura     String?               @unique @map("numero_factura")
+  aprobadoPorId     String?               @map("aprobado_por_id")
+  aprobadoAt        DateTime?             @map("aprobado_at")
+  createdAt         DateTime              @default(now()) @map("created_at")
+
+  suscripcion Suscripcion      @relation(fields: [suscripcionId], references: [id], onDelete: Cascade)
+  negocio     Negocio          @relation(fields: [negocioId], references: [id], onDelete: Cascade)
+  aprobadoPor PlataformaAdmin? @relation("PagoAprobadoPor", fields: [aprobadoPorId], references: [id], onDelete: SetNull)
+
+  @@map("pagos_suscripcion")
+}
+
+model SolicitudSuscripcion {
+  id             String                @id @default(uuid())
+  negocioId      String                @map("negocio_id")
+  planId         String                @map("plan_id")
+  metodo         MetodoPagoSuscripcion
+  estado         EstadoSolicitud       @default(pendiente)
+  comprobanteUrl String?               @map("comprobante_url")
+  notas          String?
+  procesadaPorId String?               @map("procesada_por_id")
+  procesadaAt    DateTime?             @map("procesada_at")
+  createdAt      DateTime              @default(now()) @map("created_at")
+
+  negocio      Negocio          @relation(fields: [negocioId], references: [id], onDelete: Cascade)
+  plan         Plan             @relation(fields: [planId], references: [id], onDelete: Restrict)
+  procesadaPor PlataformaAdmin? @relation("SolicitudProcesadaPor", fields: [procesadaPorId], references: [id], onDelete: SetNull)
+
+  @@map("solicitudes_suscripcion")
+}
+
+model WebhookLog {
+  id        String   @id @default(uuid())
+  proveedor String
+  evento    String
+  payload   Json
+  procesado Boolean  @default(false)
+  error     String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("webhook_logs")
+}
+
+model ContadorFactura {
+  id        String   @id @default(uuid())
+  anio      Int      @unique
+  ultimo    Int      @default(0)
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("contadores_factura")
+}
+
+model ImpersonacionLog {
+  id           String    @id @default(uuid())
+  superAdminId String    @map("super_admin_id")
+  negocioId    String    @map("negocio_id")
+  motivo       String?
+  iniciadaAt   DateTime  @default(now()) @map("iniciada_at")
+  finalizadaAt DateTime? @map("finalizada_at")
+  ip           String?
+
+  superAdmin PlataformaAdmin @relation(fields: [superAdminId], references: [id], onDelete: Cascade)
+  negocio    Negocio         @relation(fields: [negocioId], references: [id], onDelete: Cascade)
+
+  @@map("impersonacion_logs")
+}

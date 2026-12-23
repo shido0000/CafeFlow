@@ -1,0 +1,71 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: cafeflow-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-cafeflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cafeflow}
+      POSTGRES_DB: ${POSTGRES_DB:-cafeflow}
+    ports:
+      - "5432:5432"
+    volumes:
+      - cafeflow_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cafeflow"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: cafeflow-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - cafeflow_redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: cafeflow-api
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      API_PORT: 3000
+      DATABASE_URL: postgresql://cafeflow:cafeflow@postgres:5432/cafeflow?schema=public
+      REDIS_URL: redis://redis:6379
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: cafeflow-web
+    restart: unless-stopped
+    profiles: ["split"]
+    environment:
+      APP_URL: ${APP_URL:-http://localhost:3000}
+    ports:
+      - "8080:3000"
+    depends_on:
+      - api
+
+volumes:
+  cafeflow_pgdata:
+  cafeflow_redisdata:
